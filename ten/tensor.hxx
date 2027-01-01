@@ -1295,12 +1295,12 @@ public:
 
   // Get the column
   [[nodiscard]] auto col(const size_t index) const -> decltype(auto) {
-    return column<T>(index, _shape, _node);
+    return column<T>(index, _shape, _node, _stride);
   }
 
   // Get the row
   [[nodiscard]] auto row(const size_t index) -> decltype(auto) {
-    return ::ten::row<T>(index, _shape, _node);
+    return ::ten::row<T>(index, _shape, _node, _stride);
   }
 
   // Returns the shared ptr to the gradient node
@@ -2511,7 +2511,8 @@ public:
 
 private:
   // Format is dense
-  size_t _index = 0;
+  size_t _offset = 0;
+  size_t _stride = 1;
   std::vector<std::size_t> _shape = {};
 
   std::shared_ptr<node_type> _node = nullptr;
@@ -2519,8 +2520,11 @@ private:
 public:
   /// Constructor
   column(const size_t index, const std::vector<std::size_t> &shape,
-         const std::shared_ptr<node_type> &node) noexcept
-      : _index(index), _shape(shape), _node(node) {}
+         const std::shared_ptr<node_type> &node,
+         const std::vector<std::size_t> &strides = {}) noexcept
+      : _offset(index * (strides.size() > 1 ? strides[1] : shape[0])),
+        _stride(strides.empty() ? 1 : strides[0]),
+        _shape(shape), _node(node) {}
 
   /// Copy constructor
   column(const column &t) = default;
@@ -2528,14 +2532,16 @@ public:
   column(column &&t) = default;
   /// Assignment operator
   column &operator=(const column &t) {
-    _index = t._index;
+    _offset = t._offset;
+    _stride = t._stride;
     _shape = t._shape;
     _node = t._node;
     return *this;
   }
   /// Assignment operator
   column &operator=(column &&t) {
-    _index = std::move(t._index);
+    _offset = t._offset;
+    _stride = t._stride;
     _shape = std::move(t._shape);
     _node = std::move(t._node);
     return *this;
@@ -2572,16 +2578,10 @@ public:
   [[nodiscard]] std::shared_ptr<node_type> node() const { return _node; }
 
   /// Get the data
-  [[nodiscard]] const T *data() const {
-    size_t rows = _shape[0];
-    return _node.get()->data() + _index * rows;
-  }
+  [[nodiscard]] const T *data() const { return _node.get()->data() + _offset; }
 
   /// Get the data
-  [[nodiscard]] T *data() {
-    size_t rows = _shape[0];
-    return _node.get()->data() + _index * rows;
-  }
+  [[nodiscard]] T *data() { return _node.get()->data() + _offset; }
 
   /// Returns the shared ptr to the storage
   /*
@@ -2591,14 +2591,12 @@ public:
 
   /// Overloading the [] operator
   [[nodiscard]] inline const T &operator[](size_type index) const noexcept {
-    size_t rows = _shape[0];
-    return (*_node.get())[index + _index * rows];
+    return data()[index * _stride];
   }
 
   /// Overloading the [] operator
   [[nodiscard]] inline T &operator[](size_type index) noexcept {
-    std::size_t rows = _shape[0];
-    return (*_node.get())[index + _index * rows];
+    return data()[index * _stride];
   }
 
   /// Asignment from a dynamic expression
@@ -2616,12 +2614,12 @@ public:
     std::size_t rows = _shape[0];
     if constexpr (is_tensor_v<evaluated_type>) {
       for (std::size_t idx = 0; idx < rows; idx++) {
-        (*_node.get())[idx + _index * rows] = value[idx];
+        (*this)[idx] = value[idx];
       }
     }
     if constexpr (is_scalar_v<evaluated_type>) {
       for (std::size_t idx = 0; idx < rows; idx++) {
-        (*_node.get())[idx + _index * rows] = value.value();
+        (*this)[idx] = value.value();
       }
     }
     return *this;
@@ -2631,7 +2629,7 @@ public:
   template <Tensor V> column &operator=(V &&value) noexcept {
     std::size_t rows = _shape[0];
     for (std::size_t idx = 0; idx < rows; idx++) {
-      (*_node.get())[idx + _index * rows] = value[idx];
+      (*this)[idx] = value[idx];
     }
     return *this;
   }
@@ -2640,7 +2638,7 @@ public:
   column &operator=(T value) noexcept {
     std::size_t rows = _shape[0];
     for (std::size_t idx = 0; idx < rows; idx++) {
-      (*_node.get())[idx + _index * rows] = value;
+      (*this)[idx] = value;
     }
     return *this;
   }
@@ -2651,7 +2649,7 @@ public:
     std::size_t rows = _shape[0];
     tensor<T> v({rows});
     for (std::size_t idx = 0; idx < rows; idx++) {
-      v[idx] = (*_node.get())[idx + _index * rows];
+      v[idx] = (*this)[idx];
     }
     return v;
   }
@@ -2670,15 +2668,19 @@ public:
   using node_type = tensor_node<T>;
 
 private:
-  size_t _index = 0;
+  size_t _offset = 0;
+  size_t _stride = 1;
   std::vector<std::size_t> _shape = {};
   std::shared_ptr<node_type> _node = nullptr;
 
 public:
   /// Constructor
   row(const size_t index, const std::vector<std::size_t> &shape,
-      const std::shared_ptr<node_type> &node) noexcept
-      : _index(index), _shape(shape), _node(node) {}
+      const std::shared_ptr<node_type> &node,
+      const std::vector<std::size_t> &strides = {}) noexcept
+      : _offset(index * (strides.empty() ? 1 : strides[0])),
+        _stride(strides.size() > 1 ? strides[1] : shape[0]),
+        _shape(shape), _node(node) {}
 
   /// Copy constructor
   row(const row &t) = default;
@@ -2687,14 +2689,16 @@ public:
 
   /// Assignment operator
   row &operator=(const row &t) {
-    _index = t._index;
+    _offset = t._offset;
+    _stride = t._stride;
     _shape = t._shape;
     _node = t._node;
     return *this;
   }
   /// Assignment operator
   row &operator=(row &&t) {
-    _index = std::move(t._index);
+    _offset = t._offset;
+    _stride = t._stride;
     _shape = std::move(t._shape);
     _node = std::move(t._node);
     return *this;
@@ -2731,10 +2735,10 @@ public:
   [[nodiscard]] std::shared_ptr<node_type> node() const { return _node; }
 
   /// Get the data
-  [[nodiscard]] const T *data() const { return _node.get()->data() + _index; }
+  [[nodiscard]] const T *data() const { return _node.get()->data() + _offset; }
 
   /// Get the data
-  [[nodiscard]] T *data() { return _node.get()->data() + _index; }
+  [[nodiscard]] T *data() { return _node.get()->data() + _offset; }
 
   /// Returns the shared ptr to the storage
   /*
@@ -2744,14 +2748,12 @@ public:
 
   /// Overloading the [] operator
   [[nodiscard]] inline const T &operator[](size_type index) const noexcept {
-    std::size_t rows = _shape[0];
-    return (*_node.get())[_index + index * rows];
+    return data()[index * _stride];
   }
 
   /// Overloading the [] operator
   [[nodiscard]] inline T &operator[](size_type index) noexcept {
-    std::size_t rows = _shape[0];
-    return (*_node.get())[_index + index * rows];
+    return data()[index * _stride];
   }
 
   /// Asignment from a dynamic expression
@@ -2766,16 +2768,15 @@ public:
                   "Evaluated type must be a tensor.");
     auto value = expr.eval();
     // Copy the data
-    std::size_t rows = _shape[0];
     std::size_t cols = _shape[1];
     if constexpr (is_tensor_v<evaluated_type>) {
       for (std::size_t idx = 0; idx < cols; idx++) {
-        (*_node.get())[_index + idx * rows] = value[idx];
+        (*this)[idx] = value[idx];
       }
     }
     if constexpr (is_scalar_v<evaluated_type>) {
       for (std::size_t idx = 0; idx < cols; idx++) {
-        (*_node.get())[_index + idx * rows] = value.value();
+        (*this)[idx] = value.value();
       }
     }
     return *this;
@@ -2783,31 +2784,28 @@ public:
 
   // Assignement from a dynamic vector
   template <Tensor V> row &operator=(V &&value) noexcept {
-    std::size_t rows = _shape[0];
     std::size_t cols = _shape[1];
     for (std::size_t idx = 0; idx < cols; idx++) {
-      (*_node.get())[_index + idx * rows] = value[idx];
+      (*this)[idx] = value[idx];
     }
     return *this;
   }
 
   // Assign a value of type T
   row &operator=(T value) noexcept {
-    std::size_t rows = _shape[0];
     std::size_t cols = _shape[1];
     for (std::size_t idx = 0; idx < cols; idx++) {
-      (*_node.get())[_index + idx * rows] = value;
+      (*this)[idx] = value;
     }
     return *this;
   }
 
   // Convert a row to a vector
   auto vector() {
-    std::size_t rows = _shape[0];
     std::size_t cols = _shape[1];
     tensor<T> v({cols});
     for (std::size_t idx = 0; idx < cols; idx++) {
-      v[idx] = (*_node.get())[_index + idx * rows];
+      v[idx] = (*this)[idx];
     }
     return v;
   }
