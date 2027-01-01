@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include <ten/tensor>
@@ -80,6 +81,45 @@ TEST(TensorInternals, RowMajorLinearLayout) {
 
   for (std::size_t i = 0; i < x.size(); ++i)
     EXPECT_EQ(x.data()[i], expected[i]);
+}
+
+TEST(TensorInternals, MatrixRowAndColumnViews) {
+  for (auto order : {ten::storage_order::row_major,
+                     ten::storage_order::col_major}) {
+    ten::tensor<int> x({2, 3}, false, order);
+    for (std::size_t i = 0; i < x.dim(0); ++i)
+      for (std::size_t j = 0; j < x.dim(1); ++j)
+        x(i, j) = 3 * i + j + 1;
+
+    auto row = x.row(1);
+    auto col = x.col(1);
+    EXPECT_EQ(std::as_const(row).data(), &x(1, 0));
+    EXPECT_EQ(std::as_const(col).data(), &x(0, 1));
+    auto row_copy = row.vector();
+    auto col_copy = col.vector();
+    for (std::size_t j = 0; j < row.size(); ++j) {
+      EXPECT_EQ(&std::as_const(row)[j], &x(1, j));
+      EXPECT_EQ(row_copy[j], x(1, j));
+    }
+    for (std::size_t i = 0; i < col.size(); ++i) {
+      EXPECT_EQ(&std::as_const(col)[i], &x(i, 1));
+      EXPECT_EQ(col_copy[i], x(i, 1));
+    }
+
+    row = ten::tensor<int>({3}, {7, 8, 9});
+    col = 10;
+    EXPECT_EQ(x(0, 0), 1);
+    EXPECT_EQ(x(0, 1), 10);
+    EXPECT_EQ(x(0, 2), 3);
+    EXPECT_EQ(x(1, 0), 7);
+    EXPECT_EQ(x(1, 1), 10);
+    EXPECT_EQ(x(1, 2), 9);
+
+    ten::tensor<int> values({2}, {-16, -25});
+    col = ten::abs(values);
+    EXPECT_EQ(x(0, 1), 16);
+    EXPECT_EQ(x(1, 1), 25);
+  }
 }
 
 TEST(TensorInternals, DataAndLinearIndexAccess) {
